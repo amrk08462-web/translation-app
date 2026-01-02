@@ -1,0 +1,1544 @@
+import React, { createContext, useContext, useState, useRef, useEffect } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+  SafeAreaView,
+  StyleSheet,
+  StatusBar,
+  Alert,
+  Clipboard,
+  Animated,
+  ActivityIndicator,
+  Switch,
+  Modal,
+  Dimensions,
+} from 'react-native';
+import { Feather, Ionicons, MaterialIcons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
+
+const { width } = Dimensions.get('window');
+
+// ==================== LANGUAGES ====================
+const LANGUAGES = [
+  { code: 'en', name: 'English', flag: '🇬🇧' },
+  { code: 'es', name: 'Spanish', flag: '🇪🇸' },
+  { code: 'fr', name: 'French', flag: '🇫🇷' },
+  { code: 'de', name: 'German', flag: '🇩🇪' },
+  { code: 'it', name: 'Italian', flag: '🇮🇹' },
+  { code: 'pt', name: 'Portuguese', flag: '🇵🇹' },
+  { code: 'ru', name: 'Russian', flag: '🇷🇺' },
+  { code: 'ja', name: 'Japanese', flag: '🇯🇵' },
+  { code: 'zh', name: 'Chinese', flag: '🇨🇳' },
+  { code: 'ar', name: 'Arabic', flag: '🇸🇦' },
+];
+
+// ==================== CONTEXT ====================
+const AppContext = createContext(undefined);
+
+const mockTranslations = [
+  {
+    id: '1',
+    fileName: 'business_proposal.pdf',
+    sourceText: 'Hello, how are you today? I hope this message finds you well.',
+    translatedText: 'Bonjour, comment allez-vous aujourd\'hui? J\'espère que ce message vous trouve bien.',
+    sourceLang: 'en',
+    targetLang: 'fr',
+    timestamp: new Date('2024-01-15T10:30:00'),
+  },
+  {
+    id: '2',
+    fileName: 'meeting_notes.txt',
+    sourceText: 'The weather is beautiful today and perfect for outdoor activities.',
+    translatedText: 'El clima está hermoso hoy y perfecto para actividades al aire libre.',
+    sourceLang: 'en',
+    targetLang: 'es',
+    timestamp: new Date('2024-01-15T14:20:00'),
+  },
+];
+
+const mockDrafts = [
+  {
+    id: '1',
+    title: 'Project Proposal',
+    fileName: 'proposal.docx',
+    content: 'This is a comprehensive project proposal for developing a new mobile application that will revolutionize the industry...',
+    structuredContent: '# Project Proposal\n\n## Executive Summary\nA comprehensive mobile app development initiative.\n\n## Key Objectives\n- User engagement\n- Market penetration\n- Revenue generation',
+    timestamp: new Date('2024-01-14T16:00:00'),
+    status: 'processed',
+  },
+  {
+    id: '2',
+    title: 'Meeting Notes',
+    fileName: 'notes.txt',
+    content: 'Team meeting notes from January 15th discussing quarterly goals and strategic initiatives...',
+    structuredContent: '',
+    timestamp: new Date('2024-01-15T11:00:00'),
+    status: 'draft',
+  },
+];
+
+const mockUserInfo = {
+  id: 'user_123',
+  name: 'Alex Johnson',
+  email: 'alex.johnson@example.com',
+  plan: 'pro',
+  joinedDate: new Date('2023-06-15'),
+  usage: {
+    translations: 45,
+    translationsLimit: 100,
+    structuring: 28,
+    structuringLimit: 50,
+    storage: 2.3, // GB
+    storageLimit: 10, // GB
+  },
+};
+
+function AppProvider({ children }) {
+  const [activeTab, setActiveTab] = useState('translation');
+  const [translations, setTranslations] = useState(mockTranslations);
+  const [drafts, setDrafts] = useState(mockDrafts);
+  const [userInfo, setUserInfo] = useState(mockUserInfo);
+  const [darkMode, setDarkMode] = useState(true);
+  const [notifications, setNotifications] = useState(true);
+
+  const addTranslation = (translation) => {
+    const newTranslation = {
+      ...translation,
+      id: Math.random().toString(36).substr(2, 9),
+      timestamp: new Date(),
+    };
+    setTranslations((prev) => [newTranslation, ...prev]);
+    // Update usage
+    setUserInfo((prev) => ({
+      ...prev,
+      usage: {
+        ...prev.usage,
+        translations: prev.usage.translations + 1,
+      },
+    }));
+  };
+
+  const deleteTranslation = (id) => {
+    setTranslations((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const clearTranslations = () => {
+    setTranslations([]);
+  };
+
+  const addDraft = (draft) => {
+    const newDraft = {
+      ...draft,
+      id: Math.random().toString(36).substr(2, 9),
+      timestamp: new Date(),
+    };
+    setDrafts((prev) => [newDraft, ...prev]);
+    // Update usage
+    setUserInfo((prev) => ({
+      ...prev,
+      usage: {
+        ...prev.usage,
+        structuring: prev.usage.structuring + 1,
+      },
+    }));
+  };
+
+  const updateDraft = (id, updates) => {
+    setDrafts((prev) =>
+      prev.map((draft) => (draft.id === id ? { ...draft, ...updates } : draft))
+    );
+  };
+
+  const deleteDraft = (id) => {
+    setDrafts((prev) => prev.filter((d) => d.id !== id));
+  };
+
+  const updateUserInfo = (updates) => {
+    setUserInfo((prev) => ({ ...prev, ...updates }));
+  };
+
+  const value = {
+    activeTab,
+    setActiveTab,
+    translations,
+    addTranslation,
+    deleteTranslation,
+    clearTranslations,
+    drafts,
+    addDraft,
+    updateDraft,
+    deleteDraft,
+    userInfo,
+    updateUserInfo,
+    darkMode,
+    setDarkMode,
+    notifications,
+    setNotifications,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+function useApp() {
+  const context = useContext(AppContext);
+  if (context === undefined) {
+    throw new Error('useApp must be used within an AppProvider');
+  }
+  return context;
+}
+
+// ==================== LANGUAGE PICKER MODAL ====================
+function LanguagePicker({ visible, onClose, onSelect, selectedLang }) {
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={styles.modalOverlay}>
+        <View style={styles.modalContent}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Select Language</Text>
+            <TouchableOpacity onPress={onClose}>
+              <Feather name="x" size={24} color="#fff" />
+            </TouchableOpacity>
+          </View>
+          <ScrollView style={styles.languageList}>
+            {LANGUAGES.map((lang) => (
+              <TouchableOpacity
+                key={lang.code}
+                style={[
+                  styles.languageItem,
+                  selectedLang === lang.code && styles.languageItemSelected,
+                ]}
+                onPress={() => {
+                  onSelect(lang.code);
+                  onClose();
+                }}
+              >
+                <Text style={styles.languageFlag}>{lang.flag}</Text>
+                <Text style={styles.languageName}>{lang.name}</Text>
+                {selectedLang === lang.code && (
+                  <Feather name="check" size={20} color="#4ade80" />
+                )}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// ==================== FILE READER ====================
+async function readFileContent(uri, mimeType) {
+  try {
+    if (mimeType === 'text/plain' || uri.endsWith('.txt')) {
+      const content = await FileSystem.readAsStringAsync(uri);
+      return content;
+    }
+    
+    if (mimeType === 'application/pdf' || uri.endsWith('.pdf')) {
+      return 'This is extracted text from the PDF document. In a production app, you would use a library like react-native-pdf or a backend service to extract actual PDF content.\n\nSample content: Lorem ipsum dolor sit amet, consectetur adipiscing elit.';
+    }
+    
+    if (
+      mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      uri.endsWith('.docx')
+    ) {
+      return 'This is extracted text from the DOCX document. In a production app, you would use a library like mammoth or a backend service to extract actual DOCX content.\n\nSample content: Lorem ipsum dolor sit amet, consectetur adipiscing elit.';
+    }
+    
+    return 'Unsupported file type. Please upload PDF, TXT, or DOCX files.';
+  } catch (error) {
+    console.error('Error reading file:', error);
+    return 'Error reading file content.';
+  }
+}
+
+// ==================== TRANSLATION PAGE ====================
+function TranslationPage() {
+  const { translations, addTranslation, deleteTranslation } = useApp();
+  const [sourceLang, setSourceLang] = useState('en');
+  const [targetLang, setTargetLang] = useState('es');
+  const [showSourcePicker, setShowSourcePicker] = useState(false);
+  const [showTargetPicker, setShowTargetPicker] = useState(false);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const getLanguageName = (code) => {
+    const lang = LANGUAGES.find((l) => l.code === code);
+    return lang ? `${lang.flag} ${lang.name}` : code;
+  };
+
+  const pickDocument = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.assets && result.assets[0]) {
+        const file = result.assets[0];
+        setSelectedFile(file);
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Failed to pick document');
+      console.error(error);
+    }
+  };
+
+  const handleTranslate = async () => {
+    if (!selectedFile) {
+      Alert.alert('No File', 'Please select a file to translate');
+      return;
+    }
+
+    setIsProcessing(true);
+
+    try {
+      const content = await readFileContent(selectedFile.uri, selectedFile.mimeType);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+
+      const mockTranslatedText = `[Translated from ${getLanguageName(sourceLang)} to ${getLanguageName(targetLang)}]\n\n${content}`;
+
+      addTranslation({
+        fileName: selectedFile.name,
+        sourceText: content,
+        translatedText: mockTranslatedText,
+        sourceLang,
+        targetLang,
+      });
+
+      setSelectedFile(null);
+      Alert.alert('Success!', 'File translated successfully');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to translate file');
+      console.error(error);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const copyToClipboard = (text) => {
+    Clipboard.setString(text);
+    Alert.alert('Copied!', 'Translation copied to clipboard');
+  };
+
+  const handleDelete = (id) => {
+    Alert.alert('Delete Translation', 'Are you sure you want to delete this translation?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => deleteTranslation(id) },
+    ]);
+  };
+
+  return (
+    <ScrollView style={styles.pageContainer} showsVerticalScrollIndicator={false}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Translation</Text>
+        <Text style={styles.headerSubtitle}>Translate documents between languages</Text>
+      </View>
+
+      <View style={styles.glassCard}>
+        <View style={styles.languageSelector}>
+          <TouchableOpacity
+            style={styles.languageButton}
+            onPress={() => setShowSourcePicker(true)}
+          >
+            <Text style={styles.label}>From</Text>
+            <View style={styles.languageDisplay}>
+              <Text style={styles.languageText}>{getLanguageName(sourceLang)}</Text>
+              <Feather name="chevron-down" size={18} color="#888" />
+            </View>
+          </TouchableOpacity>
+
+          <View style={styles.swapButton}>
+            <Ionicons name="swap-horizontal" size={24} color="#4ade80" />
+          </View>
+
+          <TouchableOpacity
+            style={styles.languageButton}
+            onPress={() => setShowTargetPicker(true)}
+          >
+            <Text style={styles.label}>To</Text>
+            <View style={styles.languageDisplay}>
+              <Text style={styles.languageText}>{getLanguageName(targetLang)}</Text>
+              <Feather name="chevron-down" size={18} color="#888" />
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity style={styles.filePicker} onPress={pickDocument}>
+          <Feather name="upload" size={32} color="#4ade80" />
+          <Text style={styles.filePickerTitle}>
+            {selectedFile ? selectedFile.name : 'Upload Document'}
+          </Text>
+          <Text style={styles.filePickerSubtitle}>
+            {selectedFile ? 'Tap to change file' : 'PDF, TXT, or DOCX'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.primaryButton, !selectedFile && styles.buttonDisabled]}
+          onPress={handleTranslate}
+          disabled={!selectedFile || isProcessing}
+        >
+          {isProcessing ? (
+            <ActivityIndicator color="#000" />
+          ) : (
+            <>
+              <Feather name="zap" size={20} color="#000" />
+              <Text style={styles.primaryButtonText}>Translate</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>History</Text>
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{translations.length}</Text>
+        </View>
+      </View>
+
+      {translations.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Ionicons name="document-text-outline" size={64} color="#333" />
+          <Text style={styles.emptyText}>No translations yet</Text>
+          <Text style={styles.emptySubtext}>Upload a document to get started</Text>
+        </View>
+      ) : (
+        translations.map((translation) => (
+          <View key={translation.id} style={styles.glassCard}>
+            <View style={styles.translationHeader}>
+              <View style={styles.fileInfo}>
+                <Feather name="file-text" size={16} color="#4ade80" />
+                <Text style={styles.fileName}>{translation.fileName}</Text>
+              </View>
+              <Text style={styles.timestamp}>
+                {translation.timestamp.toLocaleDateString()}
+              </Text>
+            </View>
+
+            <View style={styles.langRoute}>
+              <Text style={styles.langRouteText}>
+                {getLanguageName(translation.sourceLang)}
+              </Text>
+              <Feather name="arrow-right" size={16} color="#666" />
+              <Text style={styles.langRouteText}>
+                {getLanguageName(translation.targetLang)}
+              </Text>
+            </View>
+
+            <View style={styles.contentPreview}>
+              <Text style={styles.contentLabel}>Translation Preview</Text>
+              <Text style={styles.contentText} numberOfLines={3}>
+                {translation.translatedText}
+              </Text>
+            </View>
+
+            <View style={styles.actionButtons}>
+              <TouchableOpacity
+                style={styles.actionButton}
+                onPress={() => copyToClipboard(translation.translatedText)}
+              >
+                <Feather name="copy" size={18} color="#4ade80" />
+                <Text style={styles.actionButtonText}>Copy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionButton, styles.deleteAction]}
+                onPress={() => handleDelete(translation.id)}
+              >
+                <Feather name="trash-2" size={18} color="#ff6b6b" />
+                <Text style={[styles.actionButtonText, styles.deleteText]}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))
+      )}
+
+      <LanguagePicker
+        visible={showSourcePicker}
+        onClose={() => setShowSourcePicker(false)}
+        onSelect={setSourceLang}
+        selectedLang={sourceLang}
+      />
+      <LanguagePicker
+        visible={showTargetPicker}
+        onClose={() => setShowTargetPicker(false)}
+        onSelect={setTargetLang}
+        selectedLang={targetLang}
+      />
+    </ScrollView>
+  );
+}
+
+// ==================== STRUCTURING PAGE ====================
+function StructuringPage() {
+  const { drafts, addDraft, updateDraft, deleteDraft } = useApp();
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const processingAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (isProcessing) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(processingAnim, {
+            toValue: 1,
+            duration: 1000,
+            useNativeDriver: true,
+          }),
+          Animated.timing(processingAnim, {
+            toValue: 0,
+            duration: 1000,
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+    } else {
+      processingAnim.setValue(0);
+    }
+  }, [isProcessing]);
+
+  const pickDocument = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'text/plain', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+        copyToCacheDirectory: true,
+      });
+
+      if (result.assets && result.assets[0]) {
+        const file = result.assets[0];
+        setSelectedFile(file);
+      }
+    } catch (error) {
+      Alert.alert('Error', 'Failed to pick document');
+      console.error(error);
+    }
+  };
+
+  const handleProcess = async () => {
+    if (!selectedFile) {
+      Alert.alert('No File', 'Please select a file to structure');
+      return;
+    }
+
+    setIsProcessing(true);
+
+    try {
+      const content = await readFileContent(selectedFile.uri, selectedFile.mimeType);
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+
+      const structured = `# ${selectedFile.name.replace(/\.[^/.]+$/, '')}\n\n## Document Overview\n${content.substring(0, 200)}...\n\n## Key Points\n- Point 1: Important information\n- Point 2: Relevant details\n- Point 3: Summary notes\n\n## Conclusion\nStructured analysis complete.`;
+
+      addDraft({
+        title: selectedFile.name.replace(/\.[^/.]+$/, ''),
+        fileName: selectedFile.name,
+        content,
+        structuredContent: structured,
+        status: 'processed',
+      });
+
+      setSelectedFile(null);
+      Alert.alert('Success!', 'Document structured successfully');
+    } catch (error) {
+      Alert.alert('Error', 'Failed to structure document');
+      console.error(error);
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleDelete = (id) => {
+    Alert.alert('Delete Draft', 'Are you sure you want to delete this draft?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => deleteDraft(id) },
+    ]);
+  };
+
+  const getStatusIcon = (status) => {
+    return status === 'processed' ? 'checkmark-circle' : 'time';
+  };
+
+  const getStatusColor = (status) => {
+    return status === 'processed' ? '#4ade80' : '#f59e0b';
+  };
+
+  const scale = processingAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.2],
+  });
+
+  const opacity = processingAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.5, 1],
+  });
+
+  return (
+    <ScrollView style={styles.pageContainer} showsVerticalScrollIndicator={false}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Content Structuring</Text>
+        <Text style={styles.headerSubtitle}>Organize and structure your documents</Text>
+      </View>
+
+      <View style={styles.glassCard}>
+        <TouchableOpacity style={styles.filePicker} onPress={pickDocument}>
+          <Feather name="upload" size={32} color="#4ade80" />
+          <Text style={styles.filePickerTitle}>
+            {selectedFile ? selectedFile.name : 'Upload Document'}
+          </Text>
+          <Text style={styles.filePickerSubtitle}>
+            {selectedFile ? 'Tap to change file' : 'PDF, TXT, or DOCX'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.primaryButton, !selectedFile && styles.buttonDisabled]}
+          onPress={handleProcess}
+          disabled={!selectedFile || isProcessing}
+        >
+          {isProcessing ? (
+            <>
+              <Animated.View style={{ transform: [{ scale }], opacity }}>
+                <MaterialIcons name="auto-awesome" size={20} color="#000" />
+              </Animated.View>
+              <Text style={styles.primaryButtonText}>Processing...</Text>
+            </>
+          ) : (
+            <>
+              <MaterialIcons name="auto-awesome" size={20} color="#000" />
+              <Text style={styles.primaryButtonText}>Structure</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Drafts</Text>
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{drafts.length}</Text>
+        </View>
+      </View>
+
+      {drafts.length === 0 ? (
+        <View style={styles.emptyState}>
+          <MaterialIcons name="article" size={64} color="#333" />
+          <Text style={styles.emptyText}>No drafts yet</Text>
+          <Text style={styles.emptySubtext}>Upload a document to get started</Text>
+        </View>
+      ) : (
+        drafts.map((draft) => (
+          <View key={draft.id} style={styles.glassCard}>
+            <View style={styles.draftHeader}>
+              <View style={styles.draftTitleContainer}>
+                <Text style={styles.draftTitle}>{draft.title}</Text>
+                <View style={[styles.statusBadge, { backgroundColor: getStatusColor(draft.status) + '20' }]}>
+                  <Ionicons name={getStatusIcon(draft.status)} size={12} color={getStatusColor(draft.status)} />
+                  <Text style={[styles.statusText, { color: getStatusColor(draft.status) }]}>
+                    {draft.status}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.timestamp}>
+                {draft.timestamp.toLocaleDateString()}
+              </Text>
+            </View>
+
+            <View style={styles.fileInfo}>
+              <Feather name="file-text" size={14} color="#4ade80" />
+              <Text style={styles.fileName}>{draft.fileName}</Text>
+            </View>
+
+            {draft.structuredContent && (
+              <View style={styles.contentPreview}>
+                <Text style={styles.contentLabel}>Structured Content</Text>
+                <Text style={styles.contentText} numberOfLines={expandedId === draft.id ? undefined : 4}>
+                  {draft.structuredContent}
+                </Text>
+                <TouchableOpacity
+                  style={styles.expandButton}
+                  onPress={() => setExpandedId(expandedId === draft.id ? null : draft.id)}
+                >
+                  <Text style={styles.expandButtonText}>
+                    {expandedId === draft.id ? 'Show Less' : 'Show More'}
+                  </Text>
+                  <Feather
+                    name={expandedId === draft.id ? 'chevron-up' : 'chevron-down'}
+                    size={16}
+                    color="#4ade80"
+                  />
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={styles.actionButtons}>
+              <TouchableOpacity style={styles.actionButton}>
+                <Feather name="download" size={18} color="#4ade80" />
+                <Text style={styles.actionButtonText}>Export</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.actionButton, styles.deleteAction]}
+                onPress={() => handleDelete(draft.id)}
+              >
+                <Feather name="trash-2" size={18} color="#ff6b6b" />
+                <Text style={[styles.actionButtonText, styles.deleteText]}>Delete</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+// ==================== SETTINGS PAGE ====================
+function SettingsPage() {
+  const { userInfo, darkMode, setDarkMode, notifications, setNotifications } = useApp();
+
+  const getUsagePercentage = (used, limit) => {
+    return Math.round((used / limit) * 100);
+  };
+
+  return (
+    <ScrollView style={styles.pageContainer} showsVerticalScrollIndicator={false}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Settings</Text>
+        <Text style={styles.headerSubtitle}>Manage your account and preferences</Text>
+      </View>
+
+      {/* User Profile */}
+      <View style={styles.glassCard}>
+        <View style={styles.profileSection}>
+          <View style={styles.avatarContainer}>
+            <Text style={styles.avatarText}>
+              {userInfo.name.split(' ').map((n) => n[0]).join('')}
+            </Text>
+          </View>
+          <View style={styles.profileInfo}>
+            <Text style={styles.profileName}>{userInfo.name}</Text>
+            <Text style={styles.profileEmail}>{userInfo.email}</Text>
+            <View style={styles.planBadge}>
+              <Ionicons name="star" size={14} color="#fbbf24" />
+              <Text style={styles.planText}>{userInfo.plan.toUpperCase()} PLAN</Text>
+            </View>
+          </View>
+        </View>
+      </View>
+
+      {/* Usage Statistics */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Usage</Text>
+        <TouchableOpacity>
+          <Text style={styles.linkText}>View Details</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.glassCard}>
+        {/* Translations Usage */}
+        <View style={styles.usageItem}>
+          <View style={styles.usageHeader}>
+            <View style={styles.usageIconContainer}>
+              <Feather name="globe" size={20} color="#4ade80" />
+            </View>
+            <View style={styles.usageInfo}>
+              <Text style={styles.usageLabel}>Translations</Text>
+              <Text style={styles.usageSubtext}>
+                {userInfo.usage.translations} of {userInfo.usage.translationsLimit} used
+              </Text>
+            </View>
+            <Text style={styles.usagePercentage}>
+              {getUsagePercentage(userInfo.usage.translations, userInfo.usage.translationsLimit)}%
+            </Text>
+          </View>
+          <View style={styles.progressBar}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${getUsagePercentage(
+                    userInfo.usage.translations,
+                    userInfo.usage.translationsLimit
+                  )}%`,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        {/* Structuring Usage */}
+        <View style={styles.usageItem}>
+          <View style={styles.usageHeader}>
+            <View style={styles.usageIconContainer}>
+              <MaterialIcons name="auto-awesome" size={20} color="#a78bfa" />
+            </View>
+            <View style={styles.usageInfo}>
+              <Text style={styles.usageLabel}>Structuring</Text>
+              <Text style={styles.usageSubtext}>
+                {userInfo.usage.structuring} of {userInfo.usage.structuringLimit} used
+              </Text>
+            </View>
+            <Text style={styles.usagePercentage}>
+              {getUsagePercentage(userInfo.usage.structuring, userInfo.usage.structuringLimit)}%
+            </Text>
+          </View>
+          <View style={styles.progressBar}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${getUsagePercentage(
+                    userInfo.usage.structuring,
+                    userInfo.usage.structuringLimit
+                  )}%`,
+                  backgroundColor: '#a78bfa',
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        {/* Storage Usage */}
+        <View style={[styles.usageItem, { marginBottom: 0 }]}>
+          <View style={styles.usageHeader}>
+            <View style={styles.usageIconContainer}>
+              <Feather name="database" size={20} color="#60a5fa" />
+            </View>
+            <View style={styles.usageInfo}>
+              <Text style={styles.usageLabel}>Storage</Text>
+              <Text style={styles.usageSubtext}>
+                {userInfo.usage.storage} GB of {userInfo.usage.storageLimit} GB used
+              </Text>
+            </View>
+            <Text style={styles.usagePercentage}>
+              {getUsagePercentage(userInfo.usage.storage, userInfo.usage.storageLimit)}%
+            </Text>
+          </View>
+          <View style={styles.progressBar}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${getUsagePercentage(
+                    userInfo.usage.storage,
+                    userInfo.usage.storageLimit
+                  )}%`,
+                  backgroundColor: '#60a5fa',
+                },
+              ]}
+            />
+          </View>
+        </View>
+      </View>
+
+      {/* Preferences */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Preferences</Text>
+      </View>
+
+      <View style={styles.glassCard}>
+        <View style={styles.settingItem}>
+          <View style={styles.settingLeft}>
+            <Ionicons name="moon" size={20} color="#4ade80" />
+            <View style={styles.settingTextContainer}>
+              <Text style={styles.settingLabel}>Dark Mode</Text>
+              <Text style={styles.settingSubtext}>Use dark theme</Text>
+            </View>
+          </View>
+          <Switch
+            value={darkMode}
+            onValueChange={setDarkMode}
+            trackColor={{ false: '#333', true: '#4ade80' }}
+            thumbColor="#fff"
+          />
+        </View>
+
+        <View style={styles.settingItem}>
+          <View style={styles.settingLeft}>
+            <Ionicons name="notifications" size={20} color="#4ade80" />
+            <View style={styles.settingTextContainer}>
+              <Text style={styles.settingLabel}>Notifications</Text>
+              <Text style={styles.settingSubtext}>Receive push notifications</Text>
+            </View>
+          </View>
+          <Switch
+            value={notifications}
+            onValueChange={setNotifications}
+            trackColor={{ false: '#333', true: '#4ade80' }}
+            thumbColor="#fff"
+          />
+        </View>
+      </View>
+
+      {/* Account Actions */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Account</Text>
+      </View>
+
+      <View style={styles.glassCard}>
+        <TouchableOpacity style={styles.settingButton}>
+          <Feather name="credit-card" size={20} color="#4ade80" />
+          <Text style={styles.settingButtonText}>Upgrade Plan</Text>
+          <Feather name="chevron-right" size={20} color="#666" />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.settingButton}>
+          <Feather name="user" size={20} color="#4ade80" />
+          <Text style={styles.settingButtonText}>Edit Profile</Text>
+          <Feather name="chevron-right" size={20} color="#666" />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.settingButton}>
+          <Feather name="shield" size={20} color="#4ade80" />
+          <Text style={styles.settingButtonText}>Privacy & Security</Text>
+          <Feather name="chevron-right" size={20} color="#666" />
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.settingButton}>
+          <Feather name="help-circle" size={20} color="#4ade80" />
+          <Text style={styles.settingButtonText}>Help & Support</Text>
+          <Feather name="chevron-right" size={20} color="#666" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Danger Zone */}
+      <View style={styles.sectionHeader}>
+        <Text style={[styles.sectionTitle, { color: '#ff6b6b' }]}>Danger Zone</Text>
+      </View>
+
+      <View style={styles.glassCard}>
+        <TouchableOpacity
+          style={styles.settingButton}
+          onPress={() =>
+            Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Sign Out', style: 'destructive' },
+            ])
+          }
+        >
+          <Feather name="log-out" size={20} color="#ff6b6b" />
+          <Text style={[styles.settingButtonText, { color: '#ff6b6b' }]}>Sign Out</Text>
+          <Feather name="chevron-right" size={20} color="#666" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.settingButton, { borderBottomWidth: 0 }]}
+          onPress={() =>
+            Alert.alert(
+              'Delete Account',
+              'This action cannot be undone. Are you sure you want to delete your account?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Delete', style: 'destructive' },
+              ]
+            )
+          }
+        >
+          <Feather name="trash-2" size={20} color="#ff6b6b" />
+          <Text style={[styles.settingButtonText, { color: '#ff6b6b' }]}>Delete Account</Text>
+          <Feather name="chevron-right" size={20} color="#666" />
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>Version 1.0.0</Text>
+        <Text style={styles.footerText}>
+          Joined {userInfo.joinedDate.toLocaleDateString()}
+        </Text>
+      </View>
+    </ScrollView>
+  );
+}
+
+// ==================== BOTTOM TAB BAR ====================
+function BottomTabBar() {
+  const { activeTab, setActiveTab } = useApp();
+
+  const tabs = [
+    { id: 'translation', icon: 'globe', label: 'Translate' },
+    { id: 'structuring', icon: 'auto-awesome', label: 'Structure', isMaterial: true },
+    { id: 'settings', icon: 'settings', label: 'Settings' },
+  ];
+
+  return (
+    <View style={styles.tabBar}>
+      {tabs.map((tab) => (
+        <TouchableOpacity
+          key={tab.id}
+          style={styles.tabButton}
+          onPress={() => setActiveTab(tab.id)}
+        >
+          {tab.isMaterial ? (
+            <MaterialIcons
+              name={tab.icon}
+              size={24}
+              color={activeTab === tab.id ? '#4ade80' : '#666'}
+            />
+          ) : (
+            <Feather
+              name={tab.icon}
+              size={24}
+              color={activeTab === tab.id ? '#4ade80' : '#666'}
+            />
+          )}
+          <Text
+            style={[
+              styles.tabLabel,
+              activeTab === tab.id && styles.tabLabelActive,
+            ]}
+          >
+            {tab.label}
+          </Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+}
+
+// ==================== MAIN APP ====================
+export default function App() {
+  return (
+    <AppProvider>
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" backgroundColor="#000" />
+        <MainContent />
+        <BottomTabBar />
+      </SafeAreaView>
+    </AppProvider>
+  );
+}
+
+function MainContent() {
+  const { activeTab } = useApp();
+
+  return (
+    <View style={styles.content}>
+      {activeTab === 'translation' && <TranslationPage />}
+      {activeTab === 'structuring' && <StructuringPage />}
+      {activeTab === 'settings' && <SettingsPage />}
+    </View>
+  );
+}
+
+// ==================== STYLES ====================
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#000',
+  },
+  content: {
+    flex: 1,
+  },
+  pageContainer: {
+    flex: 1,
+    padding: 20,
+  },
+  header: {
+    marginBottom: 24,
+  },
+  headerTitle: {
+    fontSize: 32,
+    fontWeight: '700',
+    color: '#fff',
+    fontFamily: 'System',
+    letterSpacing: -0.5,
+  },
+  headerSubtitle: {
+    fontSize: 16,
+    color: '#888',
+    marginTop: 4,
+    fontFamily: 'System',
+  },
+  glassCard: {
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    borderRadius: 20,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  languageSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+  },
+  languageButton: {
+    flex: 1,
+  },
+  label: {
+    fontSize: 12,
+    color: '#888',
+    marginBottom: 8,
+    fontFamily: 'System',
+    fontWeight: '500',
+  },
+  languageDisplay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  languageText: {
+    color: '#fff',
+    fontSize: 16,
+    fontFamily: 'System',
+    fontWeight: '500',
+  },
+  swapButton: {
+    marginHorizontal: 12,
+    padding: 8,
+  },
+  filePicker: {
+    backgroundColor: 'rgba(74, 222, 128, 0.1)',
+    borderRadius: 16,
+    padding: 32,
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(74, 222, 128, 0.3)',
+    borderStyle: 'dashed',
+    marginBottom: 20,
+  },
+  filePickerTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    marginTop: 12,
+    fontFamily: 'System',
+  },
+  filePickerSubtitle: {
+    color: '#888',
+    fontSize: 14,
+    marginTop: 4,
+    fontFamily: 'System',
+  },
+  primaryButton: {
+    backgroundColor: '#4ade80',
+    borderRadius: 12,
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryButtonText: {
+    color: '#000',
+    fontSize: 16,
+    fontWeight: '600',
+    fontFamily: 'System',
+  },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+    marginTop: 8,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+    fontFamily: 'System',
+  },
+  badge: {
+    backgroundColor: 'rgba(74, 222, 128, 0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  badgeText: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: 'System',
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyText: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    marginTop: 16,
+    fontFamily: 'System',
+  },
+  emptySubtext: {
+    color: '#666',
+    fontSize: 14,
+    marginTop: 4,
+    fontFamily: 'System',
+  },
+  translationHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  fileInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  fileName: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '500',
+    fontFamily: 'System',
+  },
+  timestamp: {
+    color: '#666',
+    fontSize: 12,
+    fontFamily: 'System',
+  },
+  langRoute: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  langRouteText: {
+    color: '#888',
+    fontSize: 13,
+    fontFamily: 'System',
+  },
+  contentPreview: {
+    marginBottom: 16,
+  },
+  contentLabel: {
+    color: '#888',
+    fontSize: 12,
+    marginBottom: 8,
+    fontFamily: 'System',
+    fontWeight: '500',
+  },
+  contentText: {
+    color: '#ccc',
+    fontSize: 14,
+    lineHeight: 20,
+    fontFamily: 'System',
+  },
+  actionButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  actionButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    padding: 12,
+    backgroundColor: 'rgba(74, 222, 128, 0.1)',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.2)',
+  },
+  actionButtonText: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: '600',
+    fontFamily: 'System',
+  },
+  deleteAction: {
+    backgroundColor: 'rgba(255, 107, 107, 0.1)',
+    borderColor: 'rgba(255, 107, 107, 0.2)',
+  },
+  deleteText: {
+    color: '#ff6b6b',
+  },
+  draftHeader: {
+    marginBottom: 12,
+  },
+  draftTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 8,
+  },
+  draftTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    fontFamily: 'System',
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  statusText: {
+    fontSize: 11,
+    fontWeight: '600',
+    textTransform: 'capitalize',
+    fontFamily: 'System',
+  },
+  expandButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    marginTop: 12,
+    paddingVertical: 8,
+  },
+  expandButtonText: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: '500',
+    fontFamily: 'System',
+  },
+  profileSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  avatarContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#4ade80',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: {
+    color: '#000',
+    fontSize: 24,
+    fontWeight: '700',
+    fontFamily: 'System',
+  },
+  profileInfo: {
+    flex: 1,
+  },
+  profileName: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '600',
+    marginBottom: 4,
+    fontFamily: 'System',
+  },
+  profileEmail: {
+    color: '#888',
+    fontSize: 14,
+    marginBottom: 8,
+    fontFamily: 'System',
+  },
+  planBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(251, 191, 36, 0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  planText: {
+    color: '#fbbf24',
+    fontSize: 11,
+    fontWeight: '700',
+    fontFamily: 'System',
+  },
+  linkText: {
+    color: '#4ade80',
+    fontSize: 14,
+    fontWeight: '500',
+    fontFamily: 'System',
+  },
+  usageItem: {
+    marginBottom: 20,
+  },
+  usageHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  usageIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  usageInfo: {
+    flex: 1,
+  },
+  usageLabel: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+    marginBottom: 2,
+    fontFamily: 'System',
+  },
+  usageSubtext: {
+    color: '#888',
+    fontSize: 13,
+    fontFamily: 'System',
+  },
+  usagePercentage: {
+    color: '#4ade80',
+    fontSize: 16,
+    fontWeight: '700',
+    fontFamily: 'System',
+  },
+  progressBar: {
+    height: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    backgroundColor: '#4ade80',
+    borderRadius: 4,
+  },
+  settingItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  settingLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  settingTextContainer: {
+    flex: 1,
+  },
+  settingLabel: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+    marginBottom: 2,
+    fontFamily: 'System',
+  },
+  settingSubtext: {
+    color: '#888',
+    fontSize: 13,
+    fontFamily: 'System',
+  },
+  settingButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  settingButtonText: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'System',
+  },
+  footer: {
+    alignItems: 'center',
+    paddingVertical: 32,
+    gap: 4,
+  },
+  footerText: {
+    color: '#666',
+    fontSize: 13,
+    fontFamily: 'System',
+  },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0, 0, 0, 0.95)',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.1)',
+    paddingBottom: 8,
+    paddingTop: 8,
+  },
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+  },
+  tabLabel: {
+    color: '#666',
+    fontSize: 12,
+    marginTop: 4,
+    fontFamily: 'System',
+    fontWeight: '500',
+  },
+  tabLabelActive: {
+    color: '#4ade80',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.8)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#1a1a1a',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '70%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  modalTitle: {
+    color: '#fff',
+    fontSize: 20,
+    fontWeight: '600',
+    fontFamily: 'System',
+  },
+  languageList: {
+    padding: 8,
+  },
+  languageItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    gap: 12,
+    borderRadius: 12,
+    marginVertical: 4,
+  },
+  languageItemSelected: {
+    backgroundColor: 'rgba(74, 222, 128, 0.1)',
+  },
+  languageFlag: {
+    fontSize: 24,
+  },
+  languageName: {
+    flex: 1,
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '500',
+    fontFamily: 'System',
+  },
+});
